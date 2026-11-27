@@ -137,8 +137,9 @@ void AJumperCharacter::ApplyPlayerColor()
 		}
 	}
 
-	// Dynamic tinting works across Mannequin (Tint), SciFiSoldier (Color), and standard PBR/Fab materials.
+	// Dynamic tinting works across Mannequin (Paint Tint / Tint), SciFiSoldier (Color), and standard PBR/Fab materials.
 	static const FName ColorParamNames[] = {
+		TEXT("Paint Tint"),
 		TEXT("Tint"),
 		TEXT("Color"),
 		TEXT("BaseColor"),
