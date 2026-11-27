@@ -7,6 +7,10 @@
 #include "JumperGameInstance.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnJumperSessionResult, bool, bSuccess, const FString&, Message);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMusicSettingsChanged, float, Volume, bool, bMuted);
+
+class UAudioComponent;
+class USoundBase;
 
 UCLASS()
 class MULTIPLANSZOWKA_API UJumperGameInstance : public UGameInstance
@@ -65,6 +69,34 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Jumper|Session")
 	FOnJumperSessionResult OnNetworkFailure;
 
+	// ---- Background Music (persists seamlessly across Menu / Lobby / Arena) ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|Audio")
+	TObjectPtr<USoundBase> BackgroundMusic;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|Audio", meta=(ClampMin="0", ClampMax="1"))
+	float DefaultMusicVolume = 0.45f;
+
+	UFUNCTION(BlueprintCallable, Category="Jumper|Audio")
+	void EnsureBackgroundMusicPlaying(UWorld* InWorld = nullptr);
+
+	UFUNCTION(BlueprintCallable, Category="Jumper|Audio")
+	void SetMusicVolume(float NewVolume);
+
+	UFUNCTION(BlueprintCallable, Category="Jumper|Audio")
+	void AdjustMusicVolume(float Delta);
+
+	UFUNCTION(BlueprintCallable, Category="Jumper|Audio")
+	void ToggleMusicMute();
+
+	UFUNCTION(BlueprintPure, Category="Jumper|Audio")
+	float GetMusicVolume() const { return MusicVolume; }
+
+	UFUNCTION(BlueprintPure, Category="Jumper|Audio")
+	bool IsMusicMuted() const { return bMusicMuted; }
+
+	UPROPERTY(BlueprintAssignable, Category="Jumper|Audio")
+	FOnMusicSettingsChanged OnMusicSettingsChanged;
+
 private:
 	enum class EPendingDestroyAction : uint8
 	{
@@ -86,6 +118,8 @@ private:
 	void HandleJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type Result);
 	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
+	void HandlePostLoadMap(UWorld* LoadedWorld);
+	void ApplyMusicAudioState();
 
 	IOnlineSessionPtr SessionInterface;
 	TSharedPtr<FOnlineSessionSearch> CurrentSearch;
@@ -96,10 +130,16 @@ private:
 	int32 PendingJoinIndex = INDEX_NONE;
 	EPendingDestroyAction PendingDestroyAction = EPendingDestroyAction::None;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> MusicAudioComponent;
+	float MusicVolume = 0.45f;
+	bool bMusicMuted = false;
+
 	FDelegateHandle CreateSessionCompleteHandle;
 	FDelegateHandle DestroySessionCompleteHandle;
 	FDelegateHandle FindSessionsCompleteHandle;
 	FDelegateHandle JoinSessionCompleteHandle;
 	FDelegateHandle NetworkFailureHandle;
 	FDelegateHandle TravelFailureHandle;
+	FDelegateHandle PostLoadMapHandle;
 };

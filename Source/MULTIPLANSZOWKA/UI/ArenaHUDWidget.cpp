@@ -5,6 +5,7 @@
 #include "Gameplay/ArenaGameState.h"
 #include "Gameplay/ArenaPlayerController.h"
 #include "Gameplay/ArenaPlayerState.h"
+#include "Network/JumperGameInstance.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -132,6 +133,13 @@ void UArenaHUDWidget::BuildDynamicWidgets()
 
 	ArenaUI::AddToCanvas(HUDCanvas, ResultsOverlay, FAnchors(0.5f, 0.5f), FVector2D(0.5f, 0.5f), FVector2D::ZeroVector);
 	ResultsOverlay->SetVisibility(ESlateVisibility::Collapsed);
+
+	// Compact music controls hint (bottom-right)
+	UBorder* MusicHintPanel = ArenaUI::MakePanel(WidgetTree, FLinearColor(0.f, 0.f, 0.f, 0.5f), FMargin(10.f, 5.f));
+	MusicHintPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+	MusicHintText = ArenaUI::MakeText(WidgetTree, TEXT("Muzyka: 45%  [M wycisz | -/+ glosnosc]"), 14.f, ArenaUI::ColorMuted);
+	MusicHintPanel->SetContent(MusicHintText);
+	ArenaUI::AddToCanvas(HUDCanvas, MusicHintPanel, FAnchors(1.f, 1.f), FVector2D(1.f, 1.f), FVector2D(-20.f, -20.f));
 }
 
 void UArenaHUDWidget::NativeConstruct()
@@ -151,11 +159,23 @@ void UArenaHUDWidget::NativeConstruct()
 		PB_Turbo->PercentDelegate.Unbind();
 	}
 
+	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
+	{
+		GI->OnMusicSettingsChanged.AddUniqueDynamic(this, &UArenaHUDWidget::HandleMusicSettingsChanged);
+		BoundGameInstance = GI;
+	}
+	RefreshMusicHint();
+
 	TryBindGameState();
 }
 
 void UArenaHUDWidget::NativeDestruct()
 {
+	if (UJumperGameInstance* GI = BoundGameInstance.Get())
+	{
+		GI->OnMusicSettingsChanged.RemoveDynamic(this, &UArenaHUDWidget::HandleMusicSettingsChanged);
+	}
+	BoundGameInstance.Reset();
 	UnbindGameState();
 	if (bOverlayVisible)
 	{
@@ -260,6 +280,28 @@ void UArenaHUDWidget::HandleReturnToLobbyClicked()
 	{
 		PC->ServerRequestReturnToLobby();
 	}
+}
+
+void UArenaHUDWidget::HandleMusicSettingsChanged(float Volume, bool bMuted)
+{
+	RefreshMusicHint();
+}
+
+void UArenaHUDWidget::RefreshMusicHint()
+{
+	if (!MusicHintText)
+	{
+		return;
+	}
+	const UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance());
+	if (!GI)
+	{
+		return;
+	}
+	const FString Text = GI->IsMusicMuted()
+		? TEXT("Muzyka: WYCISZONA  [M wlacz | -/+ glosnosc]")
+		: FString::Printf(TEXT("Muzyka: %d%%  [M wycisz | -/+ glosnosc]"), FMath::RoundToInt(GI->GetMusicVolume() * 100.f));
+	MusicHintText->SetText(FText::FromString(Text));
 }
 
 void UArenaHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)

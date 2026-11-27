@@ -1,5 +1,6 @@
 #include "JumperGameInstance.h"
 
+#include "Components/AudioComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
@@ -8,20 +9,36 @@
 #include "Online/OnlineSessionNames.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemNames.h"
+#include "Sound/SoundBase.h"
+#include "UObject/UObjectGlobals.h"
 
 void UJumperGameInstance::Init()
 {
 	Super::Init();
+
+	MusicVolume = FMath::Clamp(DefaultMusicVolume, 0.f, 1.f);
+	bMusicMuted = false;
 
 	if (GEngine)
 	{
 		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UJumperGameInstance::HandleNetworkFailure);
 		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UJumperGameInstance::HandleTravelFailure);
 	}
+	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UJumperGameInstance::HandlePostLoadMap);
 }
 
 void UJumperGameInstance::Shutdown()
 {
+	if (PostLoadMapHandle.IsValid())
+	{
+		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
+		PostLoadMapHandle.Reset();
+	}
+	if (IsValid(MusicAudioComponent))
+	{
+		MusicAudioComponent->Stop();
+		MusicAudioComponent = nullptr;
+	}
 	if (GEngine)
 	{
 		if (NetworkFailureHandle.IsValid())
@@ -488,4 +505,108 @@ void UJumperGameInstance::HandleTravelFailure(UWorld* World, ETravelFailure::Typ
 		? TEXT("Nie udało się przejść do kolejnej mapy.")
 		: FString::Printf(TEXT("Nie udało się przejść do kolejnej mapy: %s"), *ErrorString);
 	SetNetworkErrorAndReturnToMenu(Message);
+}
+
+void UJumperGameInstance::HandlePostLoadMap(UWorld* LoadedWorld)
+{
+	if (!LoadedWorld || LoadedWorld->GetGameInstance() != this)
+	{
+		return;
+	}
+	EnsureBackgroundMusicPlaying(LoadedWorld);
+}
+
+void UJumperGameInstance::EnsureBackgroundMusicPlaying(UWorld* InWorld)
+{
+	UWorld* World = InWorld ? InWorld : GetWorld();
+	if (!World || !World->IsGameWorld() || World->GetGameInstance() != this || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (!BackgroundMusic)
+	{
+		return;
+	}
+
+	if (!IsValid(MusicAudioComponent))
+	{
+		const float InitialVolume = bMusicMuted ? 0.01f : FMath::Max(0.01f, MusicVolume);
+		MusicAudioComponent = UGameplayStatics::SpawnSound2D(
+			World,
+			BackgroundMusic,
+			InitialVolume,
+			1.f,
+			0.f,
+			nullptr,
+			/*bPersistAcrossLevelTransition=*/true,
+			/*bAutoDestroy=*/false);
+
+		if (IsValid(MusicAudioComponent))
+		{
+			MusicAudioComponent->bIsUISound = true;
+		}
+	}
+
+	ApplyMusicAudioState();
+}
+
+void UJumperGameInstance::SetMusicVolume(float NewVolume)
+{
+	MusicVolume = FMath::Clamp(NewVolume, 0.f, 1.f);
+	bMusicMuted = (MusicVolume <= KINDA_SMALL_NUMBER);
+
+	if (!IsValid(MusicAudioComponent) && !bMusicMuted)
+	{
+		EnsureBackgroundMusicPlaying();
+	}
+	else
+	{
+		ApplyMusicAudioState();
+	}
+	OnMusicSettingsChanged.Broadcast(MusicVolume, bMusicMuted);
+}
+
+void UJumperGameInstance::AdjustMusicVolume(float Delta)
+{
+	const float BaseVolume = (bMusicMuted && MusicVolume <= KINDA_SMALL_NUMBER) ? 0.f : MusicVolume;
+	const float Target = FMath::RoundToFloat(FMath::Clamp(BaseVolume + Delta, 0.f, 1.f) * 20.f) / 20.f;
+	SetMusicVolume(Target);
+}
+
+void UJumperGameInstance::ToggleMusicMute()
+{
+	bMusicMuted = !bMusicMuted;
+	if (!bMusicMuted && MusicVolume <= KINDA_SMALL_NUMBER)
+	{
+		MusicVolume = FMath::Max(0.1f, DefaultMusicVolume);
+	}
+
+	if (!IsValid(MusicAudioComponent) && !bMusicMuted)
+	{
+		EnsureBackgroundMusicPlaying();
+	}
+	else
+	{
+		ApplyMusicAudioState();
+	}
+	OnMusicSettingsChanged.Broadcast(MusicVolume, bMusicMuted);
+}
+
+void UJumperGameInstance::ApplyMusicAudioState()
+{
+	if (!IsValid(MusicAudioComponent))
+	{
+		return;
+	}
+
+	const bool bShouldPause = bMusicMuted || MusicVolume <= KINDA_SMALL_NUMBER;
+	MusicAudioComponent->SetPaused(bShouldPause);
+	if (!bShouldPause)
+	{
+		MusicAudioComponent->SetVolumeMultiplier(MusicVolume);
+		if (!MusicAudioComponent->IsPlaying())
+		{
+			MusicAudioComponent->Play();
+		}
+	}
 }

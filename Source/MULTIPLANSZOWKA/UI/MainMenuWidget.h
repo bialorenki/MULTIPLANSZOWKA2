@@ -7,6 +7,7 @@
 class UButton;
 class UCanvasPanel;
 class UJumperGameInstance;
+class USlider;
 class UTextBlock;
 class UVerticalBox;
 
@@ -67,9 +68,25 @@ protected:
 	UFUNCTION()
 	void HandleNetworkFailure(bool bSuccess, const FString& Message);
 
+	UFUNCTION()
+	void HandleMusicMuteClicked();
+
+	UFUNCTION()
+	void HandleMusicDownClicked();
+
+	UFUNCTION()
+	void HandleMusicUpClicked();
+
+	UFUNCTION()
+	void HandleMusicSliderChanged(float NewValue);
+
+	UFUNCTION()
+	void HandleMusicSettingsChanged(float Volume, bool bMuted);
+
 	UJumperGameInstance* GetJumperGameInstance() const;
 	void BuildDynamicWidgets();
 	void RebuildSessionList();
+	void RefreshMusicControls();
 	void SetButtonsEnabled(bool bEnabled);
 
 	UPROPERTY(Transient)
@@ -83,6 +100,26 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BTN_Quit;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BTN_MusicMute;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MusicMuteLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BTN_MusicDown;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BTN_MusicUp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USlider> MusicVolumeSlider;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MusicVolumeLabel;
+
+	bool bUpdatingMusicSlider = false;
 
 	TWeakObjectPtr<UJumperGameInstance> BoundGameInstance;
 };

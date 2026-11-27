@@ -10,6 +10,8 @@
 #include "Components/CanvasPanel.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
+#include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -102,6 +104,47 @@ void ULobbyWidget::BuildDynamicWidgets()
 	AddToColumn(ButtonRow, 0.f, HAlign_Center);
 
 	ArenaUI::AddToCanvas(LobbyCanvas, Panel, FAnchors(0.5f, 0.5f), FVector2D(0.5f, 0.5f), FVector2D::ZeroVector, FVector2D(640.f, 520.f));
+
+	// Music controls (top right)
+	UBorder* MusicPanel = ArenaUI::MakePanel(WidgetTree, ArenaUI::ColorPanel, FMargin(12.f, 8.f));
+	UHorizontalBox* MusicRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	MusicPanel->SetContent(MusicRow);
+
+	auto AddMusicChild = [MusicRow](UWidget* W, float PadRight = 8.f)
+	{
+		if (UHorizontalBoxSlot* S = MusicRow->AddChildToHorizontalBox(W))
+		{
+			S->SetVerticalAlignment(VAlign_Center);
+			S->SetPadding(FMargin(0.f, 0.f, PadRight, 0.f));
+		}
+	};
+
+	UTextBlock* MuteLbl = nullptr;
+	BTN_MusicMute = ArenaUI::MakeButton(WidgetTree, TEXT("Muzyka: WL"), MuteLbl, nullptr, 15.f);
+	MusicMuteLabel = MuteLbl;
+	AddMusicChild(BTN_MusicMute, 8.f);
+
+	UTextBlock* DownLbl = nullptr;
+	BTN_MusicDown = ArenaUI::MakeButton(WidgetTree, TEXT("-"), DownLbl, nullptr, 16.f);
+	AddMusicChild(BTN_MusicDown, 6.f);
+
+	USizeBox* SliderBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	SliderBox->SetWidthOverride(130.f);
+	MusicVolumeSlider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass());
+	MusicVolumeSlider->SetMinValue(0.f);
+	MusicVolumeSlider->SetMaxValue(1.f);
+	MusicVolumeSlider->SetStepSize(0.05f);
+	SliderBox->AddChild(MusicVolumeSlider);
+	AddMusicChild(SliderBox, 6.f);
+
+	UTextBlock* UpLbl = nullptr;
+	BTN_MusicUp = ArenaUI::MakeButton(WidgetTree, TEXT("+"), UpLbl, nullptr, 16.f);
+	AddMusicChild(BTN_MusicUp, 8.f);
+
+	MusicVolumeLabel = ArenaUI::MakeText(WidgetTree, TEXT("45%"), 16.f, ArenaUI::ColorText);
+	AddMusicChild(MusicVolumeLabel, 0.f);
+
+	ArenaUI::AddToCanvas(LobbyCanvas, MusicPanel, FAnchors(1.f, 0.f), FVector2D(1.f, 0.f), FVector2D(-30.f, 24.f));
 }
 
 void ULobbyWidget::NativeConstruct()
@@ -119,8 +162,41 @@ void ULobbyWidget::NativeConstruct()
 	{
 		BTN_Leave->OnClicked.AddUniqueDynamic(this, &ULobbyWidget::HandleLeaveClicked);
 	}
+	if (BTN_MusicMute)
+	{
+		BTN_MusicMute->OnClicked.AddUniqueDynamic(this, &ULobbyWidget::HandleMusicMuteClicked);
+	}
+	if (BTN_MusicDown)
+	{
+		BTN_MusicDown->OnClicked.AddUniqueDynamic(this, &ULobbyWidget::HandleMusicDownClicked);
+	}
+	if (BTN_MusicUp)
+	{
+		BTN_MusicUp->OnClicked.AddUniqueDynamic(this, &ULobbyWidget::HandleMusicUpClicked);
+	}
+	if (MusicVolumeSlider)
+	{
+		MusicVolumeSlider->OnValueChanged.AddUniqueDynamic(this, &ULobbyWidget::HandleMusicSliderChanged);
+	}
+	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
+	{
+		GI->OnMusicSettingsChanged.AddUniqueDynamic(this, &ULobbyWidget::HandleMusicSettingsChanged);
+		GI->EnsureBackgroundMusicPlaying(GetWorld());
+		BoundGameInstance = GI;
+	}
 	LastPlayerListSignature.Reset();
 	RefreshLobby();
+	RefreshMusicControls();
+}
+
+void ULobbyWidget::NativeDestruct()
+{
+	if (UJumperGameInstance* GI = BoundGameInstance.Get())
+	{
+		GI->OnMusicSettingsChanged.RemoveDynamic(this, &ULobbyWidget::HandleMusicSettingsChanged);
+	}
+	BoundGameInstance.Reset();
+	Super::NativeDestruct();
 }
 
 void ULobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -254,5 +330,75 @@ void ULobbyWidget::HandleLeaveClicked()
 	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
 	{
 		GI->LeaveArenaSession();
+	}
+}
+
+void ULobbyWidget::HandleMusicMuteClicked()
+{
+	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
+	{
+		GI->ToggleMusicMute();
+	}
+}
+
+void ULobbyWidget::HandleMusicDownClicked()
+{
+	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
+	{
+		GI->AdjustMusicVolume(-0.1f);
+	}
+}
+
+void ULobbyWidget::HandleMusicUpClicked()
+{
+	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
+	{
+		GI->AdjustMusicVolume(0.1f);
+	}
+}
+
+void ULobbyWidget::HandleMusicSliderChanged(float NewValue)
+{
+	if (bUpdatingMusicSlider)
+	{
+		return;
+	}
+	if (UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance()))
+	{
+		GI->SetMusicVolume(NewValue);
+	}
+}
+
+void ULobbyWidget::HandleMusicSettingsChanged(float Volume, bool bMuted)
+{
+	RefreshMusicControls();
+}
+
+void ULobbyWidget::RefreshMusicControls()
+{
+	const UJumperGameInstance* GI = Cast<UJumperGameInstance>(GetGameInstance());
+	if (!GI)
+	{
+		return;
+	}
+	const float Vol = GI->GetMusicVolume();
+	const bool bMuted = GI->IsMusicMuted();
+	if (MusicMuteLabel)
+	{
+		MusicMuteLabel->SetText(FText::FromString(bMuted ? TEXT("Muzyka: WYL") : TEXT("Muzyka: WL")));
+	}
+	if (BTN_MusicMute)
+	{
+		BTN_MusicMute->SetBackgroundColor(bMuted ? FLinearColor(0.55f, 0.2f, 0.2f, 1.f) : FLinearColor(0.18f, 0.55f, 0.28f, 1.f));
+	}
+	if (MusicVolumeLabel)
+	{
+		MusicVolumeLabel->SetText(FText::FromString(bMuted ? TEXT("0%") : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Vol * 100.f))));
+	}
+	if (MusicVolumeSlider)
+	{
+		bUpdatingMusicSlider = true;
+		MusicVolumeSlider->SetValue(bMuted ? 0.f : Vol);
+		bUpdatingMusicSlider = false;
 	}
 }

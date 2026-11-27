@@ -1,11 +1,14 @@
 #include "Gameplay/ArenaPlayerController.h"
 #include "Gameplay/ArenaGameMode.h"
+#include "Network/JumperGameInstance.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/InputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 
 void AArenaPlayerController::BeginPlay()
@@ -28,9 +31,54 @@ void AArenaPlayerController::BeginPlay()
 		}
 	}
 
+	if (UJumperGameInstance* GI = GetGameInstance<UJumperGameInstance>())
+	{
+		GI->EnsureBackgroundMusicPlaying(GetWorld());
+	}
+
 	FInputModeGameOnly InputMode;
 	SetInputMode(InputMode);
 	SetShowMouseCursor(false);
+}
+
+void AArenaPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	if (!InputComponent)
+	{
+		return;
+	}
+	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AArenaPlayerController::HandleToggleMusicMute);
+	InputComponent->BindKey(EKeys::Hyphen, IE_Pressed, this, &AArenaPlayerController::HandleMusicVolumeDown);
+	InputComponent->BindKey(EKeys::Subtract, IE_Pressed, this, &AArenaPlayerController::HandleMusicVolumeDown);
+	InputComponent->BindKey(EKeys::LeftBracket, IE_Pressed, this, &AArenaPlayerController::HandleMusicVolumeDown);
+	InputComponent->BindKey(EKeys::Equals, IE_Pressed, this, &AArenaPlayerController::HandleMusicVolumeUp);
+	InputComponent->BindKey(EKeys::Add, IE_Pressed, this, &AArenaPlayerController::HandleMusicVolumeUp);
+	InputComponent->BindKey(EKeys::RightBracket, IE_Pressed, this, &AArenaPlayerController::HandleMusicVolumeUp);
+}
+
+void AArenaPlayerController::HandleToggleMusicMute()
+{
+	if (UJumperGameInstance* GI = GetGameInstance<UJumperGameInstance>())
+	{
+		GI->ToggleMusicMute();
+	}
+}
+
+void AArenaPlayerController::HandleMusicVolumeDown()
+{
+	if (UJumperGameInstance* GI = GetGameInstance<UJumperGameInstance>())
+	{
+		GI->AdjustMusicVolume(-0.1f);
+	}
+}
+
+void AArenaPlayerController::HandleMusicVolumeUp()
+{
+	if (UJumperGameInstance* GI = GetGameInstance<UJumperGameInstance>())
+	{
+		GI->AdjustMusicVolume(0.1f);
+	}
 }
 
 void AArenaPlayerController::AddArenaInputContexts()

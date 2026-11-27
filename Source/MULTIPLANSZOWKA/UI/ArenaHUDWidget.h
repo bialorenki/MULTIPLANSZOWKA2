@@ -11,6 +11,7 @@ class UArenaScoreboardWidget;
 class UBorder;
 class UButton;
 class UCanvasPanel;
+class UJumperGameInstance;
 class UProgressBar;
 class UTextBlock;
 class UVerticalBox;
@@ -54,7 +55,11 @@ protected:
 	UFUNCTION()
 	void HandleReturnToLobbyClicked();
 
+	UFUNCTION()
+	void HandleMusicSettingsChanged(float Volume, bool bMuted);
+
 	void BuildDynamicWidgets();
+	void RefreshMusicHint();
 	void TryBindGameState();
 	void UnbindGameState();
 	void UpdateTurbo();
@@ -97,6 +102,11 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> ReturnToLobbyButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MusicHintText;
+
+	TWeakObjectPtr<UJumperGameInstance> BoundGameInstance;
 
 	struct FKillFeedEntry
 	{

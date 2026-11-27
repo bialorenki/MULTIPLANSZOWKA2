@@ -41,9 +41,13 @@ public:
 	void SetArenaUIMode(bool bShowCursor);
 
 	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
 
 protected:
 	void AddArenaInputContexts();
+	void HandleToggleMusicMute();
+	void HandleMusicVolumeDown();
+	void HandleMusicVolumeUp();
 
 	bool bArenaUIModeActive = false;
 };

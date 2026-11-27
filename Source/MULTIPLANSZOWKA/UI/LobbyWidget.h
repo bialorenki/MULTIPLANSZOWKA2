@@ -6,6 +6,8 @@
 
 class UButton;
 class UCanvasPanel;
+class UJumperGameInstance;
+class USlider;
 class UTextBlock;
 class UVerticalBox;
 
@@ -29,6 +31,7 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UFUNCTION()
@@ -40,7 +43,23 @@ protected:
 	UFUNCTION()
 	void HandleLeaveClicked();
 
+	UFUNCTION()
+	void HandleMusicMuteClicked();
+
+	UFUNCTION()
+	void HandleMusicDownClicked();
+
+	UFUNCTION()
+	void HandleMusicUpClicked();
+
+	UFUNCTION()
+	void HandleMusicSliderChanged(float NewValue);
+
+	UFUNCTION()
+	void HandleMusicSettingsChanged(float Volume, bool bMuted);
+
 	void BuildDynamicWidgets();
+	void RefreshMusicControls();
 	bool IsLocalPlayerHost() const;
 
 	UPROPERTY(Transient)
@@ -63,6 +82,27 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BTN_Leave;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BTN_MusicMute;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MusicMuteLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BTN_MusicDown;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BTN_MusicUp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USlider> MusicVolumeSlider;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> MusicVolumeLabel;
+
+	TWeakObjectPtr<UJumperGameInstance> BoundGameInstance;
+	bool bUpdatingMusicSlider = false;
 
 	FString LastPlayerListSignature;
 	float TimeSinceRefresh = 0.f;
