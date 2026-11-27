@@ -1,0 +1,6 @@
+#include "MULTIPLANSZOWKA.h"
+#include "Modules/ModuleManager.h"
+
+DEFINE_LOG_CATEGORY(LogJumper);
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MULTIPLANSZOWKA, "MULTIPLANSZOWKA");
