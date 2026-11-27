@@ -7,8 +7,9 @@
 class AJumperCharacter;
 
 /**
- * Client-predicted Dash (FLAG_Custom_1, one-shot) and Jetpack thrust (FLAG_Custom_0, held),
- * both paid with TurboEnergy. Simulation runs identically on the owning client and on the server.
+ * Client-predicted Dash (FLAG_Custom_1, one-shot), Jetpack thrust (FLAG_Custom_0, held),
+ * and vertical Dash-Down / Ground Pound (FLAG_Custom_2 one-shot, FLAG_Custom_3 active state).
+ * Simulation runs identically on the owning client and on the server.
  * NOTE: intentionally avoids every BP_Character_Jumper member name (TurboCurrent, TurboMax, JetpackAcceleration, ...).
  */
 UCLASS(ClassGroup=(Jumper), meta=(BlueprintSpawnableComponent))
@@ -59,6 +60,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|Jetpack", meta=(ClampMin="0"))
 	float JetpackMaxRiseSpeed = 650.f;
 
+	// ---- Dash-Down (Ground Pound) ----
+	/** Vertical plunge speed in cm/s straight down until landing, stomping an enemy, or hitting KillZ. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|DashDown", meta=(ClampMin="100"))
+	float DashDownSpeed = 2200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|DashDown", meta=(ClampMin="0"))
+	float DashDownTurboCost = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|DashDown", meta=(ClampMin="0"))
+	float DashDownCooldown = 0.2f;
+
 	// ---- API ----
 	UFUNCTION(BlueprintCallable, Category="Jumper|Abilities")
 	void SetJetpackThrustInput(bool bPressed);
@@ -66,6 +78,14 @@ public:
 	/** Dash along current movement input (or facing direction when there is no input). */
 	UFUNCTION(BlueprintCallable, Category="Jumper|Abilities")
 	bool RequestDash();
+
+	/** Trigger a committed vertical Dash-Down while airborne (cancels horizontal speed and blocks jetpack/dash until landing). */
+	UFUNCTION(BlueprintCallable, Category="Jumper|Abilities")
+	bool RequestDashDown();
+
+	/** Cancels an active Dash-Down (e.g. on stomp bounce, death, or round freeze). */
+	UFUNCTION(BlueprintCallable, Category="Jumper|Abilities")
+	void CancelDashDown();
 
 	UFUNCTION(BlueprintPure, Category="Jumper|Turbo")
 	float GetTurboEnergy() const { return CurrentTurboEnergy; }
@@ -77,7 +97,13 @@ public:
 	bool IsJetpackThrusting() const { return bJetpackThrustingNow; }
 
 	UFUNCTION(BlueprintPure, Category="Jumper|Abilities")
+	bool IsDashDownActive() const { return bDashDownActive; }
+
+	UFUNCTION(BlueprintPure, Category="Jumper|Abilities")
 	bool CanDash() const;
+
+	UFUNCTION(BlueprintPure, Category="Jumper|Abilities")
+	bool CanDashDown() const;
 
 	/** Restores full turbo and clears cooldowns (server on spawn; also runs locally on BeginPlay). */
 	void ResetTurbo();
@@ -93,21 +119,28 @@ public:
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
+	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
+	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual float GetMaxSpeed() const override;
 	virtual bool CanAttemptJump() const override;
 
 protected:
 	bool IsOwnerArenaFrozen() const;
 	void ApplyDashVelocity();
+	void ApplyDashDownVelocity();
 	void SetThrustingState(bool bNewThrusting);
+	void SetDashDownState(bool bNewActive);
 
 	/** Input state (captured into saved moves / compressed flags). */
 	bool bWantsJetpackThrust = false;
 	bool bWantsDash = false;
+	bool bWantsDashDown = false;
+	bool bDashDownActive = false;
 
 	float CurrentTurboEnergy = 100.f;
 	float TimeSinceTurboUse = 0.f;
 	float DashCooldownRemaining = 0.f;
+	float DashDownCooldownRemaining = 0.f;
 	float PreMoveVelocityZ = 0.f;
 	bool bJetpackThrustingNow = false;
 };
@@ -120,8 +153,10 @@ public:
 
 	uint8 bSavedWantsJetpack : 1;
 	uint8 bSavedWantsDash : 1;
+	uint8 bSavedWantsDashDown : 1;
+	uint8 bSavedDashDownActive : 1;
 
-	FSavedMove_Jumper() : bSavedWantsJetpack(0), bSavedWantsDash(0) {}
+	FSavedMove_Jumper() : bSavedWantsJetpack(0), bSavedWantsDash(0), bSavedWantsDashDown(0), bSavedDashDownActive(0) {}
 
 	virtual void Clear() override;
 	virtual uint8 GetCompressedFlags() const override;

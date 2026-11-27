@@ -42,6 +42,7 @@ void AJumperCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 
 	DOREPLIFETIME_CONDITION(AJumperCharacter, TurboEnergy, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AJumperCharacter, bJetpackThrusting, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(AJumperCharacter, bDashDownActive, COND_SkipOwner);
 	DOREPLIFETIME(AJumperCharacter, bStompDead);
 	DOREPLIFETIME(AJumperCharacter, StompKiller);
 	DOREPLIFETIME(AJumperCharacter, bSpawnProtected);
@@ -94,8 +95,8 @@ void AJumperCharacter::PositionHeadStompZone()
 	}
 	const float HalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
 	const float Radius = Capsule->GetUnscaledCapsuleRadius();
-	const float ZoneHalfZ = 18.f;
-	HeadStompZone->SetBoxExtent(FVector(Radius * 0.9f, Radius * 0.9f, ZoneHalfZ));
+	const float ZoneHalfZ = 24.f;
+	HeadStompZone->SetBoxExtent(FVector(Radius * 0.95f, Radius * 0.95f, ZoneHalfZ));
 	// Sits just above the capsule top so the zone never overlaps its own capsule.
 	HeadStompZone->SetRelativeLocation(FVector(0.f, 0.f, HalfHeight + ZoneHalfZ + 2.f));
 }
@@ -130,6 +131,18 @@ bool AJumperCharacter::IsJetpackThrusting() const
 	return bJetpackThrusting;
 }
 
+bool AJumperCharacter::IsDashDownActive() const
+{
+	if (IsLocallyControlled() || HasAuthority())
+	{
+		if (const UJumperMovementComponent* Move = GetJumperMovement())
+		{
+			return Move->IsDashDownActive();
+		}
+	}
+	return bDashDownActive;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Input
 // ------------------------------------------------------------------------------------------------
@@ -154,6 +167,10 @@ void AJumperCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	{
 		EnhancedInput->BindAction(DashInputAction, ETriggerEvent::Started, this, &AJumperCharacter::OnDashInput);
 	}
+	if (DashDownInputAction)
+	{
+		EnhancedInput->BindAction(DashDownInputAction, ETriggerEvent::Started, this, &AJumperCharacter::OnDashDownInput);
+	}
 	if (JetpackInputAction)
 	{
 		EnhancedInput->BindAction(JetpackInputAction, ETriggerEvent::Started, this, &AJumperCharacter::OnJetpackPressed);
@@ -171,6 +188,18 @@ void AJumperCharacter::OnDashInput(const FInputActionValue& Value)
 	if (UJumperMovementComponent* Move = GetJumperMovement())
 	{
 		Move->RequestDash();
+	}
+}
+
+void AJumperCharacter::OnDashDownInput(const FInputActionValue& Value)
+{
+	if (bStompDead)
+	{
+		return;
+	}
+	if (UJumperMovementComponent* Move = GetJumperMovement())
+	{
+		Move->RequestDashDown();
 	}
 }
 
@@ -233,6 +262,20 @@ void AJumperCharacter::OnRep_JetpackThrusting()
 void AJumperCharacter::NotifyDashPerformed()
 {
 	ReceiveDashed();
+}
+
+void AJumperCharacter::NotifyDashDownChanged(bool bActive)
+{
+	if (HasAuthority())
+	{
+		bDashDownActive = bActive;
+	}
+	ReceiveDashDownChanged(bActive);
+}
+
+void AJumperCharacter::OnRep_DashDownActive()
+{
+	ReceiveDashDownChanged(bDashDownActive);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -319,6 +362,12 @@ bool AJumperCharacter::TryExecuteStomp(AJumperCharacter* Attacker, AJumperCharac
 
 	Victim->HandleStompedBy(Attacker);
 
+	// Cancel Dash-Down before bouncing so the attacker rises cleanly instead of continuing to plunge.
+	if (UJumperMovementComponent* AttackerMove = Attacker->GetJumperMovement())
+	{
+		AttackerMove->CancelDashDown();
+	}
+
 	// Bounce the attacker (server + owning client so prediction stays in sync).
 	Attacker->LaunchCharacter(FVector(0.f, 0.f, Attacker->StompBounceVelocity), false, true);
 	if (!Attacker->IsLocallyControlled())
@@ -333,6 +382,10 @@ bool AJumperCharacter::TryExecuteStomp(AJumperCharacter* Attacker, AJumperCharac
 
 void AJumperCharacter::ClientStompBounce_Implementation(float BounceVelocityZ)
 {
+	if (UJumperMovementComponent* Move = GetJumperMovement())
+	{
+		Move->CancelDashDown();
+	}
 	LaunchCharacter(FVector(0.f, 0.f, BounceVelocityZ), false, true);
 }
 
@@ -400,6 +453,7 @@ void AJumperCharacter::ApplyDeadState()
 	if (UJumperMovementComponent* Move = GetJumperMovement())
 	{
 		Move->SetJetpackThrustInput(false);
+		Move->CancelDashDown();
 		Move->StopMovementImmediately();
 		Move->DisableMovement();
 	}
@@ -462,6 +516,7 @@ void AJumperCharacter::OnRep_ArenaFrozen()
 		if (UJumperMovementComponent* Move = GetJumperMovement())
 		{
 			Move->SetJetpackThrustInput(false);
+			Move->CancelDashDown();
 		}
 	}
 }

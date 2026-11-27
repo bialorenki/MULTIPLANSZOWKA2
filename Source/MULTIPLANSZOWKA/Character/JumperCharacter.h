@@ -39,7 +39,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|Input")
 	TObjectPtr<UInputAction> JetpackInputAction;
 
-	/** When false, Dash/Jetpack input is left to Blueprint (call the movement component API yourself). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|Input")
+	TObjectPtr<UInputAction> DashDownInputAction;
+
+	/** When false, Dash/Jetpack/DashDown input is left to Blueprint (call the movement component API yourself). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|Input")
 	bool bUseNativeAbilityInput = true;
 
@@ -80,6 +83,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Jumper|Abilities")
 	bool IsJetpackThrusting() const;
 
+	UFUNCTION(BlueprintPure, Category="Jumper|Abilities")
+	bool IsDashDownActive() const;
+
 	UFUNCTION(BlueprintPure, Category="Jumper|Round")
 	bool IsArenaFrozen() const { return bArenaFrozen; }
 
@@ -100,6 +106,7 @@ public:
 	void ServerPublishTurboEnergy(float NewValue);
 	void NotifyJetpackThrustChanged(bool bThrusting);
 	void NotifyDashPerformed();
+	void NotifyDashDownChanged(bool bActive);
 
 	// ---- Blueprint cosmetic hooks ----
 	UFUNCTION(BlueprintImplementableEvent, Category="Jumper|FX")
@@ -110,6 +117,9 @@ public:
 
 	UFUNCTION(BlueprintImplementableEvent, Category="Jumper|FX")
 	void ReceiveDashed();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="Jumper|FX")
+	void ReceiveDashDownChanged(bool bActive);
 
 	UFUNCTION(BlueprintImplementableEvent, Category="Jumper|FX")
 	void ReceiveJetpackThrustChanged(bool bActive);
@@ -132,6 +142,7 @@ protected:
 		int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	void OnDashInput(const FInputActionValue& Value);
+	void OnDashDownInput(const FInputActionValue& Value);
 	void OnJetpackPressed(const FInputActionValue& Value);
 	void OnJetpackReleased(const FInputActionValue& Value);
 
@@ -146,6 +157,9 @@ protected:
 
 	UFUNCTION()
 	void OnRep_JetpackThrusting();
+
+	UFUNCTION()
+	void OnRep_DashDownActive();
 
 	UFUNCTION()
 	void OnRep_StompDead();
@@ -169,6 +183,10 @@ protected:
 	/** For jetpack FX on other clients (owner/server already know). */
 	UPROPERTY(ReplicatedUsing=OnRep_JetpackThrusting)
 	bool bJetpackThrusting = false;
+
+	/** For Dash-Down FX on other clients (owner/server already know). */
+	UPROPERTY(ReplicatedUsing=OnRep_DashDownActive)
+	bool bDashDownActive = false;
 
 	UPROPERTY(ReplicatedUsing=OnRep_StompDead)
 	bool bStompDead = false;

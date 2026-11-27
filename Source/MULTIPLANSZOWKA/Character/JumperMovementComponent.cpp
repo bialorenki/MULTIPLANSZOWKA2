@@ -18,7 +18,10 @@ void UJumperMovementComponent::ResetTurbo()
 	CurrentTurboEnergy = MaxTurboEnergy;
 	TimeSinceTurboUse = TurboRegenDelay;
 	DashCooldownRemaining = 0.f;
+	DashDownCooldownRemaining = 0.f;
 	bWantsDash = false;
+	bWantsDashDown = false;
+	SetDashDownState(false);
 	if (AJumperCharacter* Jumper = Cast<AJumperCharacter>(CharacterOwner))
 	{
 		if (Jumper->HasAuthority())
@@ -53,9 +56,25 @@ bool UJumperMovementComponent::RequestDash()
 	return true;
 }
 
+bool UJumperMovementComponent::RequestDashDown()
+{
+	if (!CanDashDown())
+	{
+		return false;
+	}
+	bWantsDashDown = true;
+	return true;
+}
+
+void UJumperMovementComponent::CancelDashDown()
+{
+	bWantsDashDown = false;
+	SetDashDownState(false);
+}
+
 bool UJumperMovementComponent::CanDash() const
 {
-	if (!CharacterOwner || IsOwnerArenaFrozen())
+	if (!CharacterOwner || IsOwnerArenaFrozen() || bDashDownActive)
 	{
 		return false;
 	}
@@ -68,6 +87,23 @@ bool UJumperMovementComponent::CanDash() const
 		return true;
 	}
 	return bAllowGroundDash && IsMovingOnGround();
+}
+
+bool UJumperMovementComponent::CanDashDown() const
+{
+	if (!CharacterOwner || IsOwnerArenaFrozen() || bDashDownActive)
+	{
+		return false;
+	}
+	if (!IsFalling())
+	{
+		return false;
+	}
+	if (DashDownCooldownRemaining > 0.f || CurrentTurboEnergy < DashDownTurboCost)
+	{
+		return false;
+	}
+	return true;
 }
 
 bool UJumperMovementComponent::IsOwnerArenaFrozen() const
@@ -87,7 +123,7 @@ float UJumperMovementComponent::GetMaxSpeed() const
 
 bool UJumperMovementComponent::CanAttemptJump() const
 {
-	if (IsOwnerArenaFrozen())
+	if (IsOwnerArenaFrozen() || bDashDownActive)
 	{
 		return false;
 	}
@@ -99,6 +135,7 @@ void UJumperMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 	Super::UpdateFromCompressedFlags(Flags);
 	bWantsJetpackThrust = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
 	bWantsDash = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
+	bWantsDashDown = (Flags & FSavedMove_Character::FLAG_Custom_2) != 0;
 }
 
 void UJumperMovementComponent::ApplyDashVelocity()
@@ -117,6 +154,14 @@ void UJumperMovementComponent::ApplyDashVelocity()
 	}
 }
 
+void UJumperMovementComponent::ApplyDashDownVelocity()
+{
+	Acceleration = FVector::ZeroVector;
+	Velocity.X = 0.f;
+	Velocity.Y = 0.f;
+	Velocity.Z = FMath::Min(Velocity.Z, -DashDownSpeed);
+}
+
 void UJumperMovementComponent::SetThrustingState(bool bNewThrusting)
 {
 	if (bJetpackThrustingNow == bNewThrusting)
@@ -127,6 +172,45 @@ void UJumperMovementComponent::SetThrustingState(bool bNewThrusting)
 	if (AJumperCharacter* Jumper = Cast<AJumperCharacter>(CharacterOwner))
 	{
 		Jumper->NotifyJetpackThrustChanged(bNewThrusting);
+	}
+}
+
+void UJumperMovementComponent::SetDashDownState(bool bNewActive)
+{
+	if (bDashDownActive == bNewActive)
+	{
+		return;
+	}
+	bDashDownActive = bNewActive;
+	if (AJumperCharacter* Jumper = Cast<AJumperCharacter>(CharacterOwner))
+	{
+		Jumper->NotifyDashDownChanged(bNewActive);
+	}
+}
+
+void UJumperMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+	if (bDashDownActive && IsFalling())
+	{
+		Acceleration = FVector::ZeroVector;
+		Velocity.X = 0.f;
+		Velocity.Y = 0.f;
+		Velocity.Z = FMath::Min(Velocity.Z, -DashDownSpeed);
+		return;
+	}
+	Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+}
+
+void UJumperMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+	if (MovementMode != MOVE_Falling && bDashDownActive)
+	{
+		SetDashDownState(false);
+		if (!CharacterOwner || !CharacterOwner->bClientUpdating)
+		{
+			DashDownCooldownRemaining = DashDownCooldown;
+		}
 	}
 }
 
@@ -152,6 +236,44 @@ void UJumperMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 		Velocity.X = 0.f;
 		Velocity.Y = 0.f;
 		bWantsDash = false;
+		bWantsDashDown = false;
+		SetDashDownState(false);
+	}
+
+	if (bDashDownActive && !IsFalling())
+	{
+		SetDashDownState(false);
+	}
+
+	// ---- Dash-Down (committed vertical slam until surface / stomp / KillZ) ----
+	if (bWantsDashDown)
+	{
+		bWantsDashDown = false;
+		if (bReplaying)
+		{
+			if (IsFalling() && !bFrozen)
+			{
+				bDashDownActive = true;
+				ApplyDashDownVelocity();
+			}
+		}
+		else if (CanDashDown())
+		{
+			SetDashDownState(true);
+			ApplyDashDownVelocity();
+			if (DashDownTurboCost > 0.f)
+			{
+				CurrentTurboEnergy = FMath::Max(0.f, CurrentTurboEnergy - DashDownTurboCost);
+				TimeSinceTurboUse = 0.f;
+			}
+		}
+	}
+
+	if (bDashDownActive && IsFalling() && !bFrozen)
+	{
+		// Lock pure vertical plunge and block horizontal dash / jetpack escape.
+		ApplyDashDownVelocity();
+		bWantsDash = false;
 	}
 
 	// ---- Dash (one-shot) ----
@@ -160,7 +282,10 @@ void UJumperMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 		bWantsDash = false;
 		if (bReplaying)
 		{
-			ApplyDashVelocity();
+			if (!bDashDownActive)
+			{
+				ApplyDashVelocity();
+			}
 		}
 		else if (CanDash())
 		{
@@ -174,7 +299,7 @@ void UJumperMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 
 	// ---- Jetpack (held) ----
 	const bool bCanMoveMode = IsFalling() || IsMovingOnGround();
-	const bool bThrustNow = bWantsJetpackThrust && !bFrozen && bCanMoveMode && (bReplaying || CurrentTurboEnergy > 0.f);
+	const bool bThrustNow = bWantsJetpackThrust && !bFrozen && !bDashDownActive && bCanMoveMode && (bReplaying || CurrentTurboEnergy > 0.f);
 	if (bThrustNow)
 	{
 		if (IsMovingOnGround())
@@ -208,6 +333,7 @@ void UJumperMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 		}
 	}
 	DashCooldownRemaining = FMath::Max(0.f, DashCooldownRemaining - DeltaSeconds);
+	DashDownCooldownRemaining = FMath::Max(0.f, DashDownCooldownRemaining - DeltaSeconds);
 
 	SetThrustingState(bThrustNow);
 
@@ -238,6 +364,8 @@ void FSavedMove_Jumper::Clear()
 	Super::Clear();
 	bSavedWantsJetpack = 0;
 	bSavedWantsDash = 0;
+	bSavedWantsDashDown = 0;
+	bSavedDashDownActive = 0;
 }
 
 uint8 FSavedMove_Jumper::GetCompressedFlags() const
@@ -250,6 +378,14 @@ uint8 FSavedMove_Jumper::GetCompressedFlags() const
 	if (bSavedWantsDash)
 	{
 		Result |= FLAG_Custom_1;
+	}
+	if (bSavedWantsDashDown)
+	{
+		Result |= FLAG_Custom_2;
+	}
+	if (bSavedDashDownActive)
+	{
+		Result |= FLAG_Custom_3;
 	}
 	return Result;
 }
@@ -269,6 +405,14 @@ bool FSavedMove_Jumper::CanCombineWith(const FSavedMovePtr& NewMove, ACharacter*
 	{
 		return false;
 	}
+	if (bSavedWantsDashDown || Other->bSavedWantsDashDown)
+	{
+		return false;
+	}
+	if (bSavedDashDownActive != Other->bSavedDashDownActive)
+	{
+		return false;
+	}
 	return Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
 }
 
@@ -279,6 +423,8 @@ void FSavedMove_Jumper::SetMoveFor(ACharacter* C, float InDeltaTime, FVector con
 	{
 		bSavedWantsJetpack = Move->bWantsJetpackThrust ? 1 : 0;
 		bSavedWantsDash = Move->bWantsDash ? 1 : 0;
+		bSavedWantsDashDown = Move->bWantsDashDown ? 1 : 0;
+		bSavedDashDownActive = Move->bDashDownActive ? 1 : 0;
 	}
 }
 
@@ -289,18 +435,20 @@ void FSavedMove_Jumper::PrepMoveFor(ACharacter* C)
 	{
 		Move->bWantsJetpackThrust = bSavedWantsJetpack != 0;
 		Move->bWantsDash = bSavedWantsDash != 0;
+		Move->bWantsDashDown = bSavedWantsDashDown != 0;
+		Move->bDashDownActive = bSavedDashDownActive != 0;
 	}
 }
 
 bool FSavedMove_Jumper::IsImportantMove(const FSavedMovePtr& LastAckedMove) const
 {
-	if (bSavedWantsDash)
+	if (bSavedWantsDash || bSavedWantsDashDown)
 	{
 		return true;
 	}
 	if (const FSavedMove_Jumper* Acked = static_cast<const FSavedMove_Jumper*>(LastAckedMove.Get()))
 	{
-		if (Acked->bSavedWantsJetpack != bSavedWantsJetpack)
+		if (Acked->bSavedWantsJetpack != bSavedWantsJetpack || Acked->bSavedDashDownActive != bSavedDashDownActive)
 		{
 			return true;
 		}
