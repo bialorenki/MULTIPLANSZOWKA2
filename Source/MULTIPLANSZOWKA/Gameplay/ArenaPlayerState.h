@@ -44,6 +44,22 @@ public:
 	UFUNCTION(BlueprintPure, Category="Arena|Score")
 	int32 GetArenaScore() const { return RoundPoints; }
 
+	// ---- Player color ----
+	/** Unique per-player palette index assigned by the server and preserved across seamless travel. */
+	UPROPERTY(ReplicatedUsing=OnRep_PlayerColorIndex, BlueprintReadOnly, Category="Arena|Player")
+	int32 PlayerColorIndex = INDEX_NONE;
+
+	UFUNCTION(BlueprintPure, Category="Arena|Player")
+	int32 GetPlayerColorIndex() const { return PlayerColorIndex; }
+
+	UFUNCTION(BlueprintPure, Category="Arena|Player")
+	FLinearColor GetPlayerColor() const;
+
+	UFUNCTION(BlueprintPure, Category="Arena|Player")
+	static FLinearColor GetPaletteColor(int32 Index);
+
+	void AssignUniqueColorIfNeeded();
+
 	// ---- Server mutators (AArenaGameMode) ----
 	void AddRoundPoints(int32 Delta);
 	void AddStompKill();
@@ -52,7 +68,10 @@ public:
 	void ResetRoundPoints();
 	void ResetMatchStats();
 
+	virtual void BeginPlay() override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void CopyProperties(APlayerState* PlayerState) override;
+	virtual void OverrideWith(APlayerState* PlayerState) override;
 	virtual void OnRep_PlayerName() override;
 
 protected:
@@ -61,6 +80,9 @@ protected:
 
 	UFUNCTION()
 	void OnRep_ArenaStats();
+
+	UFUNCTION()
+	void OnRep_PlayerColorIndex();
 
 	void NotifyStatsChanged();
 };

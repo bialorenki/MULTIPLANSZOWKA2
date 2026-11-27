@@ -4,9 +4,13 @@
 #include "GameFramework/Character.h"
 #include "JumperCharacter.generated.h"
 
+class UAnimMontage;
+class UAnimSequenceBase;
 class UBoxComponent;
 class UInputAction;
 class UJumperMovementComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UPrimitiveComponent;
 struct FInputActionValue;
 
@@ -63,6 +67,28 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|Stomp")
 	float SpawnProtectionBlinkInterval = 0.12f;
+
+	// ---- Animation / FX ----
+	/** Looping pose/animation played on DefaultSlot while Dash-Down is active. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|FX")
+	TObjectPtr<UAnimSequenceBase> DashDownAnimation;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|FX")
+	FName DashDownAnimSlotName = TEXT("DefaultSlot");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|FX", meta=(ClampMin="0"))
+	float DashDownAnimBlendIn = 0.08f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|FX", meta=(ClampMin="0"))
+	float DashDownAnimBlendOut = 0.12f;
+
+	/** Optional explicit material overrides indexed by PlayerColorIndex (otherwise dynamic tinting is applied). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|FX")
+	TArray<TObjectPtr<UMaterialInterface>> PlayerColorMaterials;
+
+	/** Applies this player's assigned PlayerState color to the character mesh materials. */
+	UFUNCTION(BlueprintCallable, Category="Jumper|FX")
+	void ApplyPlayerColor();
 
 	// ---- Queries ----
 	UFUNCTION(BlueprintPure, Category="Jumper")
@@ -131,6 +157,8 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void OnRep_PlayerState() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved,
 		FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
@@ -172,6 +200,7 @@ protected:
 
 	void ApplyDeadState();
 	void ApplySpawnProtectionVisuals();
+	void UpdateDashDownAnimation(bool bActive);
 	void TickSpawnProtectionBlink();
 	void ClearSpawnProtection();
 	void PositionHeadStompZone();
@@ -202,6 +231,10 @@ protected:
 
 	FTimerHandle SpawnProtectionTimer;
 	FTimerHandle SpawnProtectionBlinkTimer;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveDashDownMontage;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> DynamicColorMaterials;
 	FVector OriginalMeshScale = FVector::OneVector;
 	bool bDeadStateApplied = false;
 	bool bBlinkVisible = true;

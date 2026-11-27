@@ -2,11 +2,16 @@
 #include "Character/JumperMovementComponent.h"
 #include "Gameplay/ArenaGameMode.h"
 #include "Gameplay/ArenaGameState.h"
+#include "Gameplay/ArenaPlayerState.h"
 #include "MULTIPLANSZOWKA.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
@@ -73,6 +78,97 @@ void AJumperCharacter::BeginPlay()
 	if (bStompDead)
 	{
 		ApplyDeadState();
+	}
+	else if (bDashDownActive)
+	{
+		UpdateDashDownAnimation(true);
+	}
+
+	ApplyPlayerColor();
+}
+
+void AJumperCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	if (AArenaPlayerState* ArenaPS = GetPlayerState<AArenaPlayerState>())
+	{
+		ArenaPS->AssignUniqueColorIfNeeded();
+	}
+	ApplyPlayerColor();
+}
+
+void AJumperCharacter::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+	ApplyPlayerColor();
+}
+
+void AJumperCharacter::ApplyPlayerColor()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	const AArenaPlayerState* ArenaPS = GetPlayerState<AArenaPlayerState>();
+	if (!MeshComp || !ArenaPS)
+	{
+		return;
+	}
+
+	const int32 ColorIdx = ArenaPS->GetPlayerColorIndex();
+	const FLinearColor PlayerColor = ArenaPS->GetPlayerColor();
+	const int32 NumMats = MeshComp->GetNumMaterials();
+	if (NumMats <= 0)
+	{
+		return;
+	}
+
+	// Optional explicit per-player material override list (e.g. MI_SciFiSoldier_1..5 or Fab color variants).
+	if (ColorIdx >= 0 && PlayerColorMaterials.Num() > 0)
+	{
+		if (UMaterialInterface* ChosenMat = PlayerColorMaterials[ColorIdx % PlayerColorMaterials.Num()])
+		{
+			for (int32 Slot = 0; Slot < NumMats; ++Slot)
+			{
+				MeshComp->SetMaterial(Slot, ChosenMat);
+			}
+			return;
+		}
+	}
+
+	// Dynamic tinting works across Mannequin (Tint), SciFiSoldier (Color), and standard PBR/Fab materials.
+	static const FName ColorParamNames[] = {
+		TEXT("Tint"),
+		TEXT("Color"),
+		TEXT("BaseColor"),
+		TEXT("Base Color"),
+		TEXT("MainColor"),
+		TEXT("PrimaryColor"),
+		TEXT("BodyColor"),
+		TEXT("LogoTint")
+	};
+
+	if (DynamicColorMaterials.Num() != NumMats)
+	{
+		DynamicColorMaterials.SetNum(NumMats);
+	}
+
+	for (int32 Slot = 0; Slot < NumMats; ++Slot)
+	{
+		UMaterialInstanceDynamic* MID = DynamicColorMaterials[Slot];
+		if (!MID)
+		{
+			MID = MeshComp->CreateAndSetMaterialInstanceDynamic(Slot);
+			DynamicColorMaterials[Slot] = MID;
+		}
+		if (MID)
+		{
+			for (const FName& ParamName : ColorParamNames)
+			{
+				MID->SetVectorParameterValue(ParamName, PlayerColor);
+			}
+		}
 	}
 }
 
@@ -270,12 +366,47 @@ void AJumperCharacter::NotifyDashDownChanged(bool bActive)
 	{
 		bDashDownActive = bActive;
 	}
+	UpdateDashDownAnimation(bActive);
 	ReceiveDashDownChanged(bActive);
 }
 
 void AJumperCharacter::OnRep_DashDownActive()
 {
+	UpdateDashDownAnimation(bDashDownActive);
 	ReceiveDashDownChanged(bDashDownActive);
+}
+
+void AJumperCharacter::UpdateDashDownAnimation(bool bActive)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	UAnimInstance* AnimInst = MeshComp ? MeshComp->GetAnimInstance() : nullptr;
+	if (!AnimInst)
+	{
+		return;
+	}
+
+	if (bActive && !bStompDead && DashDownAnimation)
+	{
+		if (!ActiveDashDownMontage || !AnimInst->Montage_IsPlaying(ActiveDashDownMontage))
+		{
+			ActiveDashDownMontage = AnimInst->PlaySlotAnimationAsDynamicMontage(
+				DashDownAnimation,
+				DashDownAnimSlotName,
+				DashDownAnimBlendIn,
+				DashDownAnimBlendOut,
+				1.f,
+				999);
+		}
+	}
+	else if (ActiveDashDownMontage)
+	{
+		AnimInst->Montage_Stop(DashDownAnimBlendOut, ActiveDashDownMontage);
+		ActiveDashDownMontage = nullptr;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -457,6 +588,7 @@ void AJumperCharacter::ApplyDeadState()
 		Move->StopMovementImmediately();
 		Move->DisableMovement();
 	}
+	UpdateDashDownAnimation(false);
 	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
 	{
 		// Others can walk through the corpse.
