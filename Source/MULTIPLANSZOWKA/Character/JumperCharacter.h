@@ -2,16 +2,20 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Gameplay/ArenaTypes.h"
 #include "JumperCharacter.generated.h"
 
 class UAnimMontage;
 class UAnimSequenceBase;
 class UBoxComponent;
+class UCameraComponent;
 class UInputAction;
 class UJumperMovementComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPrimitiveComponent;
+class USoundBase;
+class UStaticMeshComponent;
 struct FInputActionValue;
 
 /**
@@ -115,6 +119,47 @@ public:
 	UFUNCTION(BlueprintPure, Category="Jumper|Round")
 	bool IsArenaFrozen() const { return bArenaFrozen; }
 
+	// ---- Power-Ups ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="1.0"))
+	float ShieldDuration = 12.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="1.0"))
+	float SuperSpringDuration = 9.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="100.0"))
+	float ShockwaveRadius = 580.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="100.0"))
+	float ShockwaveKnockbackXY = 1200.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="100.0"))
+	float ShockwaveKnockbackZ = 640.f;
+
+	/** Server: applies a picked-up power-up. Returns true if consumed. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Jumper|PowerUp")
+	bool GrantPowerUp(EJumpPowerUpType Type);
+
+	UFUNCTION(BlueprintPure, Category="Jumper|PowerUp")
+	bool HasActiveShield() const;
+
+	UFUNCTION(BlueprintPure, Category="Jumper|PowerUp")
+	float GetShieldTimeRemaining() const;
+
+	UFUNCTION(BlueprintPure, Category="Jumper|PowerUp")
+	bool HasShockwaveArmed() const { return bShockwaveArmed && !bStompDead; }
+
+	UFUNCTION(BlueprintPure, Category="Jumper|PowerUp")
+	bool HasSuperSpring() const;
+
+	UFUNCTION(BlueprintPure, Category="Jumper|PowerUp")
+	float GetSuperSpringTimeRemaining() const;
+
+	UFUNCTION(BlueprintPure, Category="Jumper|FX")
+	bool IsDropRingTargetLocked() const { return bDropRingTargetLocked; }
+
+	UFUNCTION(BlueprintPure, Category="Jumper|FX")
+	FLinearColor GetAssignedPlayerColor() const;
+
 	// ---- Server-side control (called by AArenaGameMode) ----
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Jumper|Round")
 	void SetArenaFrozen(bool bNewFrozen);
@@ -133,6 +178,8 @@ public:
 	void NotifyJetpackThrustChanged(bool bThrusting);
 	void NotifyDashPerformed();
 	void NotifyDashDownChanged(bool bActive);
+	void NotifyDashDownLanded();
+	void NotifySuperSpringJumped();
 
 	// ---- Blueprint cosmetic hooks ----
 	UFUNCTION(BlueprintImplementableEvent, Category="Jumper|FX")
@@ -156,6 +203,7 @@ public:
 	// AActor / ACharacter
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
@@ -177,8 +225,29 @@ protected:
 	UFUNCTION(Client, Reliable)
 	void ClientStompBounce(float BounceVelocityZ);
 
+	UFUNCTION(Client, Reliable)
+	void ClientApplyKnockback(const FVector& Impulse);
+
+	UFUNCTION(Client, Reliable)
+	void ClientRefillTurboFull();
+
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastStompedEnemyFX(AJumperCharacter* Victim);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastDashFX(const FVector& Location, const FVector& DashDir);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastDashDownLandFX(const FVector& ImpactLocation, bool bShockwaveSlam);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastShieldBrokenFX(const FVector& Location);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSuperSpringJumpFX(const FVector& Location);
+
+	UFUNCTION()
+	void OnRep_PowerUpState();
 
 	UFUNCTION()
 	void OnRep_TurboEnergy();
@@ -201,6 +270,16 @@ protected:
 	void ApplyDeadState();
 	void ApplySpawnProtectionVisuals();
 	void UpdateDashDownAnimation(bool bActive);
+	void UpdatePowerUpVisuals(float DeltaSeconds);
+	void UpdateDropRing(float DeltaSeconds);
+	void UpdateCameraEffects(float DeltaSeconds);
+	void SetupCosmeticComponents();
+	void PlayDashFX(const FVector& Location, const FVector& DashDir);
+	void PlayDashDownStartFX();
+	void KickCameraFOV(float DeltaFOV);
+	void TriggerCameraPunch(float Strength);
+	void ConsumeShield(AJumperCharacter* Attacker);
+	double GetServerWorldTime() const;
 	void TickSpawnProtectionBlink();
 	void ClearSpawnProtection();
 	void PositionHeadStompZone();
@@ -228,6 +307,80 @@ protected:
 
 	UPROPERTY(ReplicatedUsing=OnRep_ArenaFrozen)
 	bool bArenaFrozen = false;
+
+	UPROPERTY(ReplicatedUsing=OnRep_PowerUpState)
+	double ShieldEndServerTime = 0.0;
+
+	UPROPERTY(ReplicatedUsing=OnRep_PowerUpState)
+	bool bShockwaveArmed = false;
+
+	UPROPERTY(ReplicatedUsing=OnRep_PowerUpState)
+	double SuperSpringEndServerTime = 0.0;
+
+	// ---- Cosmetic VFX components (client-side) ----
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ShieldBubbleMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ShockwaveAuraMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SuperSpringAuraMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> JetpackFlameMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> DropRingMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ShieldBubbleMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ShockwaveAuraMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SuperSpringAuraMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> JetpackFlameMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DropRingMID;
+
+	// ---- Cached SFX ----
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXDash;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXDashDownStart;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXDashDownLand;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXShockwave;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXStomp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXShieldBreak;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> SFXSuperJump;
+
+	// ---- Camera polish (local player) ----
+	TWeakObjectPtr<UCameraComponent> CachedCamera;
+	float BaseCameraFOV = 90.f;
+	FVector BaseCameraRelLoc = FVector::ZeroVector;
+	float CurrentFOVOffset = 0.f;
+	float TargetFOVOffset = 0.f;
+	float CameraPunchStrength = 0.f;
+	float CameraPunchTime = 0.f;
+	float TrailSpawnCooldown = 0.f;
+	float AuraSpinTime = 0.f;
+	bool bDropRingTargetLocked = false;
 
 	FTimerHandle SpawnProtectionTimer;
 	FTimerHandle SpawnProtectionBlinkTimer;

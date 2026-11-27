@@ -2,6 +2,7 @@
 #include "Gameplay/ArenaGameState.h"
 #include "Gameplay/ArenaPlayerState.h"
 #include "Gameplay/ArenaPlayerController.h"
+#include "Gameplay/PowerUpPad.h"
 #include "Character/JumperCharacter.h"
 #include "MULTIPLANSZOWKA.h"
 
@@ -126,6 +127,14 @@ void AArenaGameMode::StartPreRound()
 
 	RespawnAllPlayers();
 	ApplyFreezeToAll(true);
+
+	for (TActorIterator<APowerUpPad> It(GetWorld()); It; ++It)
+	{
+		if (APowerUpPad* Pad = *It)
+		{
+			Pad->ResetPad();
+		}
+	}
 
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &AArenaGameMode::StartRound, FMath::Max(0.05f, PreRoundSeconds), false);
 	UE_LOG(LogJumper, Log, TEXT("Arena: PreRound %d/%d"), GS->GetCurrentRound(), RoundsPerMatch);

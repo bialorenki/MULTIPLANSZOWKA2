@@ -12,3 +12,12 @@ enum class EArenaRoundPhase : uint8
 	PostRound,
 	MatchOver
 };
+
+UENUM(BlueprintType)
+enum class EJumpPowerUpType : uint8
+{
+	TurboOrb		UMETA(DisplayName="Turbo Orb (100% Energia)"),
+	Shield			UMETA(DisplayName="Kask / Tarcza"),
+	ShockwaveSlam	UMETA(DisplayName="Shockwave Slam"),
+	SuperSpring		UMETA(DisplayName="Super Sprezyna")
+};

@@ -50,6 +50,9 @@ protected:
 	void HandleStompKillFeed(APlayerState* Killer, APlayerState* Victim);
 
 	UFUNCTION()
+	void HandleArenaFeedMessage(const FString& Message, FLinearColor Color);
+
+	UFUNCTION()
 	void HandleRoundPhaseChanged(EArenaRoundPhase NewPhase);
 
 	UFUNCTION()
@@ -60,9 +63,11 @@ protected:
 
 	void BuildDynamicWidgets();
 	void RefreshMusicHint();
+	void PushFeedLine(const FString& Message, const FLinearColor& Color);
 	void TryBindGameState();
 	void UnbindGameState();
 	void UpdateTurbo();
+	void UpdatePowerUpBadges();
 	void UpdateRoundInfo(const AArenaGameState* GS);
 	void UpdateOverlay(const AArenaGameState* GS);
 	void UpdateKillFeed();
@@ -105,6 +110,27 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> MusicHintText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ShieldBadgePanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ShieldBadgeText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ShockwaveBadgePanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ShockwaveBadgeText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> SpringBadgePanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SpringBadgeText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TargetLockHintText;
 
 	TWeakObjectPtr<UJumperGameInstance> BoundGameInstance;
 

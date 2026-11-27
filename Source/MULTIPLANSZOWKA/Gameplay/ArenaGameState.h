@@ -11,6 +11,7 @@ class APlayerState;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnArenaRoundPhaseChanged, EArenaRoundPhase, NewPhase);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnArenaScoreboardChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnArenaStompKillFeed, APlayerState*, Killer, APlayerState*, Victim);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnArenaFeedMessage, const FString&, Message, FLinearColor, Color);
 
 /**
  * Replicated round state. The timer is server-authoritative: clients compute
@@ -58,6 +59,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Arena|Score")
 	FOnArenaStompKillFeed OnStompKillFeed;
 
+	UPROPERTY(BlueprintAssignable, Category="Arena|Score")
+	FOnArenaFeedMessage OnArenaFeedMessage;
+
 	/** Local broadcast; called by AArenaPlayerState OnReps and the server. */
 	void NotifyScoreboardChanged();
 
@@ -70,6 +74,9 @@ public:
 	/** Killer == nullptr means the victim fell off the arena. */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastStompKillFeed(APlayerState* Killer, APlayerState* Victim);
+
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastArenaFeedMessage(const FString& Message, FLinearColor Color);
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void AddPlayerState(APlayerState* PlayerState) override;

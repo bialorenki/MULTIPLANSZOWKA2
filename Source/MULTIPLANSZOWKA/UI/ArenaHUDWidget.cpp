@@ -5,12 +5,15 @@
 #include "Gameplay/ArenaGameState.h"
 #include "Gameplay/ArenaPlayerController.h"
 #include "Gameplay/ArenaPlayerState.h"
+#include "Gameplay/PowerUpPad.h"
 #include "Network/JumperGameInstance.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -140,6 +143,34 @@ void UArenaHUDWidget::BuildDynamicWidgets()
 	MusicHintText = ArenaUI::MakeText(WidgetTree, TEXT("Muzyka: 45%  [M wycisz | -/+ glosnosc]"), 14.f, ArenaUI::ColorMuted);
 	MusicHintPanel->SetContent(MusicHintText);
 	ArenaUI::AddToCanvas(HUDCanvas, MusicHintPanel, FAnchors(1.f, 1.f), FVector2D(1.f, 1.f), FVector2D(-20.f, -20.f));
+
+	// Active Power-Up badges (bottom-center, above the Turbo bar)
+	UHorizontalBox* PowerUpRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	PowerUpRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	auto AddBadge = [this, PowerUpRow](const TCHAR* InitialText, const FLinearColor& BgColor, const FLinearColor& TextColor, TObjectPtr<UBorder>& OutPanel, TObjectPtr<UTextBlock>& OutText)
+	{
+		OutPanel = ArenaUI::MakePanel(WidgetTree, BgColor, FMargin(12.f, 5.f));
+		OutPanel->SetVisibility(ESlateVisibility::Collapsed);
+		OutText = ArenaUI::MakeText(WidgetTree, InitialText, 16.f, TextColor, true);
+		OutPanel->SetContent(OutText);
+		if (UHorizontalBoxSlot* Slot = PowerUpRow->AddChildToHorizontalBox(OutPanel))
+		{
+			Slot->SetPadding(FMargin(5.f, 0.f));
+			Slot->SetVerticalAlignment(VAlign_Center);
+		}
+	};
+
+	AddBadge(TEXT("TARCZA"), FLinearColor(0.08f, 0.22f, 0.58f, 0.85f), FLinearColor(0.65f, 0.88f, 1.f, 1.f), ShieldBadgePanel, ShieldBadgeText);
+	AddBadge(TEXT("SHOCKWAVE [F]"), FLinearColor(0.58f, 0.22f, 0.03f, 0.88f), FLinearColor(1.f, 0.85f, 0.35f, 1.f), ShockwaveBadgePanel, ShockwaveBadgeText);
+	AddBadge(TEXT("SUPER SPREZYNA"), FLinearColor(0.06f, 0.44f, 0.14f, 0.85f), FLinearColor(0.65f, 1.f, 0.70f, 1.f), SpringBadgePanel, SpringBadgeText);
+
+	ArenaUI::AddToCanvas(HUDCanvas, PowerUpRow, FAnchors(0.5f, 1.f), FVector2D(0.5f, 1.f), FVector2D(0.f, -92.f));
+
+	// Target lock-on hint when airborne Drop Ring is directly over an enemy head
+	TargetLockHintText = ArenaUI::MakeText(WidgetTree, TEXT("[F] ZDEPCZ!"), 22.f, FLinearColor(1.f, 0.28f, 0.12f, 1.f), true);
+	TargetLockHintText->SetVisibility(ESlateVisibility::Collapsed);
+	ArenaUI::AddToCanvas(HUDCanvas, TargetLockHintText, FAnchors(0.5f, 0.62f), FVector2D(0.5f, 0.5f), FVector2D::ZeroVector);
 }
 
 void UArenaHUDWidget::NativeConstruct()
@@ -200,6 +231,7 @@ void UArenaHUDWidget::TryBindGameState()
 		return;
 	}
 	GS->OnStompKillFeed.AddUniqueDynamic(this, &UArenaHUDWidget::HandleStompKillFeed);
+	GS->OnArenaFeedMessage.AddUniqueDynamic(this, &UArenaHUDWidget::HandleArenaFeedMessage);
 	GS->OnRoundPhaseChanged.AddUniqueDynamic(this, &UArenaHUDWidget::HandleRoundPhaseChanged);
 	BoundGameState = GS;
 	if (GS->GetRoundPhase() == EArenaRoundPhase::InRound)
@@ -213,6 +245,7 @@ void UArenaHUDWidget::UnbindGameState()
 	if (AArenaGameState* GS = BoundGameState.Get())
 	{
 		GS->OnStompKillFeed.RemoveDynamic(this, &UArenaHUDWidget::HandleStompKillFeed);
+		GS->OnArenaFeedMessage.RemoveDynamic(this, &UArenaHUDWidget::HandleArenaFeedMessage);
 		GS->OnRoundPhaseChanged.RemoveDynamic(this, &UArenaHUDWidget::HandleRoundPhaseChanged);
 	}
 	BoundGameState.Reset();
@@ -231,10 +264,6 @@ void UArenaHUDWidget::HandleRoundPhaseChanged(EArenaRoundPhase NewPhase)
 
 void UArenaHUDWidget::HandleStompKillFeed(APlayerState* Killer, APlayerState* Victim)
 {
-	if (!KillFeedBox || !WidgetTree)
-	{
-		return;
-	}
 	const FString VictimName = ArenaUI::SafePlayerName(Victim);
 	const FString Message = Killer
 		? FString::Printf(TEXT("%s zdeptal %s!"), *ArenaUI::SafePlayerName(Killer), *VictimName)
@@ -251,7 +280,20 @@ void UArenaHUDWidget::HandleStompKillFeed(APlayerState* Killer, APlayerState* Vi
 	{
 		Color = ArenaUI::ColorBad;
 	}
+	PushFeedLine(Message, Color);
+}
 
+void UArenaHUDWidget::HandleArenaFeedMessage(const FString& Message, FLinearColor Color)
+{
+	PushFeedLine(Message, Color);
+}
+
+void UArenaHUDWidget::PushFeedLine(const FString& Message, const FLinearColor& Color)
+{
+	if (!KillFeedBox || !WidgetTree)
+	{
+		return;
+	}
 	UTextBlock* Entry = ArenaUI::MakeText(WidgetTree, Message, 18.f, Color);
 	if (UVerticalBoxSlot* EntrySlot = KillFeedBox->AddChildToVerticalBox(Entry))
 	{
@@ -310,10 +352,52 @@ void UArenaHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TryBindGameState();
 
 	UpdateTurbo();
+	UpdatePowerUpBadges();
 	const AArenaGameState* GS = BoundGameState.Get();
 	UpdateRoundInfo(GS);
 	UpdateOverlay(GS);
 	UpdateKillFeed();
+}
+
+void UArenaHUDWidget::UpdatePowerUpBadges()
+{
+	const AJumperCharacter* Jumper = Cast<AJumperCharacter>(GetOwningPlayerPawn());
+
+	if (ShieldBadgePanel && ShieldBadgeText)
+	{
+		const bool bHasShield = Jumper && Jumper->HasActiveShield();
+		ShieldBadgePanel->SetVisibility(bHasShield ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bHasShield)
+		{
+			ShieldBadgeText->SetText(FText::FromString(FString::Printf(TEXT("TARCZA  %.1fs"), Jumper->GetShieldTimeRemaining())));
+		}
+	}
+
+	if (ShockwaveBadgePanel && ShockwaveBadgeText)
+	{
+		const bool bHasShockwave = Jumper && Jumper->HasShockwaveArmed();
+		ShockwaveBadgePanel->SetVisibility(bHasShockwave ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bHasShockwave)
+		{
+			ShockwaveBadgeText->SetText(FText::FromString(TEXT("SHOCKWAVE GOTOWY [F]")));
+		}
+	}
+
+	if (SpringBadgePanel && SpringBadgeText)
+	{
+		const bool bHasSpring = Jumper && Jumper->HasSuperSpring();
+		SpringBadgePanel->SetVisibility(bHasSpring ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bHasSpring)
+		{
+			SpringBadgeText->SetText(FText::FromString(FString::Printf(TEXT("SUPER SPREZYNA  %.1fs"), Jumper->GetSuperSpringTimeRemaining())));
+		}
+	}
+
+	if (TargetLockHintText)
+	{
+		const bool bLocked = Jumper && Jumper->IsDropRingTargetLocked();
+		TargetLockHintText->SetVisibility(bLocked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UArenaHUDWidget::UpdateTurbo()

@@ -10,7 +10,24 @@ UJumperMovementComponent::UJumperMovementComponent()
 void UJumperMovementComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	BaseJumpZVelocity = JumpZVelocity;
+	BaseGravityScale = GravityScale;
+	bBaseMovementCaptured = true;
 	ResetTurbo();
+}
+
+void UJumperMovementComponent::RefillTurboFull()
+{
+	CurrentTurboEnergy = MaxTurboEnergy;
+	TimeSinceTurboUse = TurboRegenDelay;
+	DashCooldownRemaining = 0.f;
+	if (AJumperCharacter* Jumper = Cast<AJumperCharacter>(CharacterOwner))
+	{
+		if (Jumper->HasAuthority())
+		{
+			Jumper->ServerPublishTurboEnergy(CurrentTurboEnergy);
+		}
+	}
 }
 
 void UJumperMovementComponent::ResetTurbo()
@@ -204,12 +221,26 @@ void UJumperMovementComponent::CalcVelocity(float DeltaTime, float Friction, boo
 void UJumperMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+	AJumperCharacter* Jumper = Cast<AJumperCharacter>(CharacterOwner);
 	if (MovementMode != MOVE_Falling && bDashDownActive)
 	{
+		const bool bLandedOnSurface = (PreviousMovementMode == MOVE_Falling)
+			&& (MovementMode == MOVE_Walking || MovementMode == MOVE_NavWalking);
 		SetDashDownState(false);
 		if (!CharacterOwner || !CharacterOwner->bClientUpdating)
 		{
 			DashDownCooldownRemaining = DashDownCooldown;
+			if (bLandedOnSurface && Jumper)
+			{
+				Jumper->NotifyDashDownLanded();
+			}
+		}
+	}
+	else if (PreviousMovementMode == MOVE_Walking && MovementMode == MOVE_Falling && Velocity.Z > 350.f)
+	{
+		if (Jumper && !Jumper->bClientUpdating && Jumper->HasSuperSpring())
+		{
+			Jumper->NotifySuperSpringJumped();
 		}
 	}
 }
@@ -297,7 +328,17 @@ void UJumperMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 		}
 	}
 
+	// Apply Super Spring power-up modifiers deterministically on server & owning client.
+	const bool bSuperSpring = Jumper->HasSuperSpring();
+	if (bBaseMovementCaptured)
+	{
+		JumpZVelocity = bSuperSpring ? (BaseJumpZVelocity * SuperSpringJumpMultiplier) : BaseJumpZVelocity;
+		GravityScale = bSuperSpring ? (BaseGravityScale * SuperSpringGravityScale) : BaseGravityScale;
+	}
+
 	// ---- Jetpack (held) ----
+	const float ActiveJetpackAccel = bSuperSpring ? (JetpackThrustAccel * SuperSpringJetpackMultiplier) : JetpackThrustAccel;
+	const float ActiveJetpackMaxRise = bSuperSpring ? (JetpackMaxRiseSpeed * SuperSpringJetpackMultiplier) : JetpackMaxRiseSpeed;
 	const bool bCanMoveMode = IsFalling() || IsMovingOnGround();
 	const bool bThrustNow = bWantsJetpackThrust && !bFrozen && !bDashDownActive && bCanMoveMode && (bReplaying || CurrentTurboEnergy > 0.f);
 	if (bThrustNow)
@@ -307,9 +348,9 @@ void UJumperMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 			Velocity.Z = FMath::Max(Velocity.Z, 150.f);
 			SetMovementMode(MOVE_Falling);
 		}
-		if (Velocity.Z < JetpackMaxRiseSpeed)
+		if (Velocity.Z < ActiveJetpackMaxRise)
 		{
-			Velocity.Z = FMath::Min(Velocity.Z + JetpackThrustAccel * DeltaSeconds, JetpackMaxRiseSpeed);
+			Velocity.Z = FMath::Min(Velocity.Z + ActiveJetpackAccel * DeltaSeconds, ActiveJetpackMaxRise);
 		}
 		if (!bReplaying)
 		{

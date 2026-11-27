@@ -71,6 +71,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|DashDown", meta=(ClampMin="0"))
 	float DashDownCooldown = 0.2f;
 
+	// ---- Super Spring Power-Up ----
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="1.0"))
+	float SuperSpringJumpMultiplier = 1.42f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="1.0"))
+	float SuperSpringJetpackMultiplier = 1.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumper|PowerUp", meta=(ClampMin="0.2", ClampMax="1.0"))
+	float SuperSpringGravityScale = 0.78f;
+
 	// ---- API ----
 	UFUNCTION(BlueprintCallable, Category="Jumper|Abilities")
 	void SetJetpackThrustInput(bool bPressed);
@@ -108,6 +118,9 @@ public:
 	/** Restores full turbo and clears cooldowns (server on spawn; also runs locally on BeginPlay). */
 	void ResetTurbo();
 
+	/** Instant 100% turbo refill (Turbo Orb power-up) without cancelling active moves. */
+	void RefillTurboFull();
+
 	/** Owning client reconciliation with the server-replicated turbo value. */
 	void ReconcileTurboFromServer(float ServerTurbo);
 
@@ -142,6 +155,9 @@ protected:
 	float DashCooldownRemaining = 0.f;
 	float DashDownCooldownRemaining = 0.f;
 	float PreMoveVelocityZ = 0.f;
+	float BaseJumpZVelocity = 0.f;
+	float BaseGravityScale = 1.f;
+	bool bBaseMovementCaptured = false;
 	bool bJetpackThrustingNow = false;
 };
 

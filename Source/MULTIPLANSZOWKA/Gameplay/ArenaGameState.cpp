@@ -100,6 +100,11 @@ void AArenaGameState::MulticastStompKillFeed_Implementation(APlayerState* Killer
 	OnStompKillFeed.Broadcast(Killer, Victim);
 }
 
+void AArenaGameState::MulticastArenaFeedMessage_Implementation(const FString& Message, FLinearColor Color)
+{
+	OnArenaFeedMessage.Broadcast(Message, Color);
+}
+
 void AArenaGameState::AddPlayerState(APlayerState* PlayerState)
 {
 	Super::AddPlayerState(PlayerState);
