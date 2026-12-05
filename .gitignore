@@ -45,8 +45,13 @@
 SourceArt/**/*.png
 SourceArt/**/*.tga
 
-# Binary Files
+# Binary Files (track only precompiled Win64 editor module so teammates without MSVC can open UE 5.8 directly)
 Binaries/*
+!Binaries/Win64/
+Binaries/Win64/*
+!Binaries/Win64/UnrealEditor-MULTIPLANSZOWKA.dll
+!Binaries/Win64/MULTIPLANSZOWKAEditor.target
+!Binaries/Win64/UnrealEditor.modules
 Plugins/**/Binaries/*
 
 # Builds
